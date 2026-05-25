@@ -1,0 +1,5 @@
+nova_add_library(nova_core HEADLESS)
+target_sources(nova_core PRIVATE src/core.cpp)
+target_include_directories(nova_core PUBLIC include)
+nova_link(nova_core PUBLIC EnTT::EnTT)
+target_compile_features(nova_core PUBLIC cxx_std_20)

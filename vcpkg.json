@@ -1,0 +1,8 @@
+{
+  "name": "nova",
+  "version-string": "0.0.1",
+  "description": "Projeto NOVA — plataforma/engine multiplayer moddável",
+  "dependencies": [
+    "entt"
+  ]
+}

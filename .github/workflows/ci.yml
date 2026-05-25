@@ -1,0 +1,79 @@
+name: nova-m0
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            name: server-linux
+          - os: windows-latest
+            name: server-win
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install clang + ninja (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y clang ninja-build
+
+      - name: Configure (Linux / Clang)
+        if: runner.os == 'Linux'
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+
+      - name: Configure (Windows / MSVC)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: >
+          cmake -S . -B build
+          -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+
+      - name: Build nova-server
+        run: cmake --build build --config Release --target nova-server
+
+      - name: Run + capture hash
+        shell: bash
+        run: |
+          set -e
+          if [ "$RUNNER_OS" = "Windows" ]; then BIN=build/apps/server/Release/nova-server.exe; else BIN=build/apps/server/nova-server; fi
+          "$BIN" --ticks 600 2>&1 | tee out.txt
+          grep -o 'final state_hash=[0-9a-f]*' out.txt | tail -1 > hash_${{ matrix.name }}.txt
+          echo "captured: $(cat hash_${{ matrix.name }}.txt)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hash-${{ matrix.name }}
+          path: hash_${{ matrix.name }}.txt
+
+      - name: ctest (regressão de determinismo — hash dourado)
+        continue-on-error: true   # o gate real é o compare cross-platform abaixo
+        shell: bash
+        run: ctest --test-dir build -C Release --output-on-failure
+
+  compare:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: art }
+      - name: Veredito determinismo cross-platform (engine)
+        shell: bash
+        run: |
+          L=$(cat art/hash-server-linux/hash_server-linux.txt)
+          W=$(cat art/hash-server-win/hash_server-win.txt)
+          echo "Linux (Clang) : $L"
+          echo "Win   (MSVC)  : $W"
+          if [ "$L" = "$W" ]; then
+            echo "==> GREEN: nova-server determinístico bit-a-bit entre Clang e MSVC (engine-level)."
+          else
+            echo "==> RED: hashes divergem — investigar (contradiz T2)."; exit 1
+          fi

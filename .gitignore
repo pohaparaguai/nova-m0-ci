@@ -1,0 +1,4 @@
+build/
+vcpkg_installed/
+out.txt
+hash_*.txt
